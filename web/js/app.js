@@ -4,7 +4,7 @@ import { detectColors, sameShade } from './colors.js';
 import { suggestOutfits, ideaName, ideaItem, ideaFromId, DRESS_CODES, readInvite } from './stylist.js';
 import { lookView, garmentView, previewPhoto, forgetPhoto, posesFor } from './look.js';
 import { matchByPhoto } from './abbina.js';
-import { prepareMannequin, reloadCustom, loadCustom, saveCustom, removeCustom, syncShared, isAdmin, publishShared, unpublishShared, makeDefinitive, fixedCount } from './manichini.js';
+import { prepareMannequin, reloadCustom, loadCustom, saveCustom, removeCustom, syncShared, isAdmin, publishShared, unpublishShared, makeDefinitive, fixedCount, canPropose, proposeShared, myProposals, pendingProposals, acceptProposal, rejectProposal } from './manichini.js';
 import { analyzeGarment, isModelCached, rememberGarment, forgetGarment, learnFromWardrobe } from './riconosci.js';
 import { removeBackground } from './sfondo.js';
 import * as sync from './sync.js';
@@ -16,7 +16,7 @@ import {
 // Colori senza tinta: tra questi conta solo la luminosità.
 const NO_HUE = new Set(['nero', 'grigio', 'grigio chiaro', 'bianco']);
 
-const APP_VERSION = '70'; // da aumentare a ogni modifica, si vede nelle Impostazioni
+const APP_VERSION = '71'; // da aumentare a ogni modifica, si vede nelle Impostazioni
 const view = document.getElementById('view');
 const titleEl = document.getElementById('view-title');
 
@@ -336,7 +336,12 @@ function openMannequinEditor({ category, name, onSaved, pose, ref } = {}) {
       const gender = chipGroup({ uomo: 'Uomo', donna: 'Donna' }, currentGender());
       const pubBox = h('input', { type: 'checkbox' });
       const pubRow = h('label', { class: 'check', hidden: true }, pubBox, ' Pubblica per tutti gli utenti dell\'app');
-      isAdmin().then((v) => { if (v) { pubRow.hidden = false; pubBox.checked = true; } });
+      // Chi non è l'amministratore ma ha un account può mandarlo all'amministratore per approvazione.
+      const propBox = h('input', { type: 'checkbox' });
+      const propRow = h('label', { class: 'check', hidden: true }, propBox, ' Mandalo all\'amministratore: se lo approva diventa un manichino per tutti');
+      isAdmin().then(async (v) => {
+        if (v) { pubRow.hidden = false; pubBox.checked = true; } else if (await canPropose()) propRow.hidden = false;
+      });
       const occasions = chipGroup(OCCASIONS, pose?.occasions || ['tempo_libero'], { multiple: true });
       const nameIn = h('input', { type: 'text', placeholder: 'es. Maglione e cargo' });
       const autoName = () => {
@@ -411,6 +416,8 @@ function openMannequinEditor({ category, name, onSaved, pose, ref } = {}) {
         }
         if (pubBox.checked) {
           try { await publishShared(m); toast(`Manichino "${m.name}" aggiunto e pubblicato per tutti`); } catch (e) { toast('Salvato, ma non pubblicato: ' + sync.friendlyError(e)); }
+        } else if (propBox.checked) {
+          try { await proposeShared(m); toast(`Manichino "${m.name}" aggiunto e mandato all'amministratore`); } catch (e) { toast('Salvato, ma non inviato: ' + sync.friendlyError(e)); }
         } else toast(`Manichino "${m.name}" aggiunto`);
         close();
         onSaved?.();
@@ -425,6 +432,7 @@ function openMannequinEditor({ category, name, onSaved, pose, ref } = {}) {
         h('div', { class: 'field' }, h('span', {}, 'Per'), gender),
         h('div', { class: 'field' }, h('span', {}, 'Occasioni'), occasions),
         pubRow,
+        propRow,
         h('h2', {}, 'Prova i colori'),
         h('p', { class: 'hint' }, 'Tocca un colore per vedere se luci e ombre vengono bene.'),
         zones.length > 1 ? focusChips : null,
@@ -445,6 +453,10 @@ function openMannequinEditor({ category, name, onSaved, pose, ref } = {}) {
 function mannequinSection() {
   const box = h('div');
   let admin = false;
+  let canProp = false; // ha un account: può mandare i suoi all'amministratore
+  let props = new Map(); // come stanno i manichini mandati all'amministratore
+  let proposals = []; // per l'amministratore: quelli mandati dagli utenti, in attesa
+  const STATO = { in_attesa: ' · mandato all\'amministratore', accettato: ' · approvato, ora è per tutti', rifiutato: ' · non approvato' };
   const card = (c) => {
     const cv = h('canvas', { 'aria-label': c.name });
     const p = {};
@@ -485,9 +497,64 @@ function mannequinSection() {
         }
       }
     }
+    const stato = !admin && !c.shared ? (props.get(c.id) || (c.proposed ? 'in_attesa' : null)) : null;
+    if (!admin && !c.shared && !stato) {
+      const send = h('button', { type: 'button', class: 'linkbtn' }, 'Manda all\'amministratore');
+      send.addEventListener('click', () => {
+        if (!canProp) { toast('Per mandarlo all\'amministratore accedi al tuo account (Impostazioni → Account).'); return; }
+        if (!confirm(`Mandare "${c.name}" all'amministratore?\n\nSe lo approva diventa un manichino per tutti gli utenti dell'app. Il tuo resta comunque tuo.`)) return;
+        busy(send, async () => { await proposeShared(c); props.set(c.id, 'in_attesa'); }, 'Mandato: l\'amministratore lo vedrà nelle sue Impostazioni');
+      });
+      actions.push(send);
+    }
+    // L'amministratore può togliere da tutti o rendere definitivo anche un manichino per tutti già pubblicato.
+    if (admin && c.shared) {
+      const off = h('button', { type: 'button', class: 'linkbtn' }, 'Togli da tutti');
+      off.addEventListener('click', () => {
+        if (!confirm(`Togliere "${c.name}" dai manichini per tutti?`)) return;
+        busy(off, () => unpublishShared(c.id), 'Tolto dal catalogo di tutti');
+      });
+      actions.push(off);
+      if (!c.definitivo) {
+        const fix = h('button', { type: 'button', class: 'linkbtn' }, 'Rendi definitivo');
+        fix.addEventListener('click', () => busy(fix, () => makeDefinitive(c), 'Fatto: ora è un manichino dell\'app'));
+        actions.push(fix);
+      }
+    }
     return h('figure', {}, cv,
-      h('figcaption', {}, c.name, h('small', {}, ` · ${c.gender}${c.shared ? ' · per tutti' : c.definitivo ? ' · sta entrando nell\'app' : c.published ? ' · pubblicato' : ''}`)),
+      h('figcaption', {}, c.name, h('small', {}, ` · ${c.gender}${c.shared ? ' · per tutti' : c.definitivo ? ' · sta entrando nell\'app' : c.published ? ' · pubblicato' : stato ? STATO[stato] : ''}`)),
       ...actions);
+  };
+  // Un manichino mandato da un utente, visto dall'amministratore.
+  const proposalCard = (p) => {
+    const cv = h('canvas', { 'aria-label': p.name });
+    const col = {};
+    for (const z of [1, 2, 3, 4]) if (p.garments?.[z]) col[z] = PALETTE[TRY_BASE[z]];
+    previewPhoto(cv, p.base, p.zone, col).catch(() => {});
+    const done = async (btn, fn, ok) => {
+      btn.disabled = true;
+      try {
+        await fn();
+        proposals = proposals.filter((x) => x.id !== p.id);
+        toast(ok);
+      } catch (e) { console.warn('proposta', e); toast('Non riuscito: ' + sync.friendlyError(e)); btn.disabled = false; }
+      paintList();
+    };
+    const yes = h('button', { type: 'button', class: 'linkbtn' }, 'Approva per tutti');
+    yes.addEventListener('click', () => done(yes, () => acceptProposal(p), 'Approvato: ora lo vedono tutti'));
+    const fix = h('button', { type: 'button', class: 'linkbtn' }, 'Rendi definitivo');
+    fix.addEventListener('click', () => {
+      if (!confirm(`Rendere definitivo "${p.name}"?\n\nEntra nella collezione fissa dell'app per tutti, come i manichini di partenza.`)) return;
+      done(fix, () => acceptProposal(p, { definitivo: true }), 'Fatto: ora è un manichino dell\'app');
+    });
+    const no = h('button', { type: 'button', class: 'linkbtn' }, 'Rifiuta');
+    no.addEventListener('click', () => {
+      if (!confirm(`Rifiutare "${p.name}"? Chi l'ha mandato lo tiene per sé.`)) return;
+      done(no, () => rejectProposal(p), 'Rifiutato');
+    });
+    return h('figure', {}, cv,
+      h('figcaption', {}, p.name, h('small', {}, ` · ${p.gender}${p.email ? ` · da ${p.email}` : ''}`)),
+      yes, fix, no);
   };
   const paintList = () => {
     const mine = CUSTOM.filter((c) => !c.shared && !c.fixed);
@@ -497,11 +564,25 @@ function mannequinSection() {
       admin ? h('p', { class: 'hint' }, 'Sei l\'amministratore: con "Pubblica per tutti" un tuo manichino arriva a tutti gli utenti dell\'app; con "Rendi definitivo" entra per sempre nei manichini dell\'app ed esce da questo elenco.') : null,
       h('div', { class: 'mlist' }, ...mine.map(card),
         h('button', { type: 'button', class: 'madd', onclick: () => openMannequinEditor({ onSaved: paintList }) }, h('span', {}, '+'), 'Aggiungi')),
+      !admin && canProp && mine.length ? h('p', { class: 'hint' }, 'Con "Manda all\'amministratore" proponi un tuo manichino: se lo approva diventa un manichino per tutti.') : null,
+      admin && proposals.length ? h('h3', {}, `Mandati dagli utenti (${proposals.length})`) : null,
+      admin && proposals.length ? h('p', { class: 'hint' }, 'Manichini che gli utenti ti hanno mandato. Approvali per renderli di tutti, oppure rifiutali.') : null,
+      admin && proposals.length ? h('div', { class: 'mlist' }, ...proposals.map(proposalCard)) : null,
       shared.length ? h('h3', {}, 'Manichini per tutti') : null,
       shared.length ? h('div', { class: 'mlist' }, ...shared.map(card)) : null].filter(Boolean));
   };
   paintList();
-  isAdmin().then((v) => { if (v) { admin = true; paintList(); } });
+  isAdmin().then(async (v) => {
+    if (v) {
+      admin = true;
+      paintList();
+      try { proposals = await pendingProposals(); } catch (e) { console.warn('proposte', e); }
+      paintList();
+      return;
+    }
+    canProp = await canPropose();
+    if (canProp) { props = await myProposals(); paintList(); }
+  });
   syncShared().then((changed) => { if (changed) paintList(); }).catch(() => {});
   return box;
 }
@@ -2471,6 +2552,12 @@ async function initAccount() {
     const user = await sync.currentUser();
     if (user) {
       runSync({ quiet: true });
+      // All'amministratore: avviso se ci sono manichini mandati dagli utenti da guardare.
+      isAdmin().then(async (v) => {
+        if (!v) return;
+        const n = (await pendingProposals({ images: false })).length;
+        if (n) toast(n === 1 ? 'Un utente ti ha mandato un manichino: Impostazioni → Manichini' : `${n} manichini mandati dagli utenti: Impostazioni → Manichini`);
+      }).catch(() => {});
     }
     // Niente finestra di accesso all'avvio: l'account è facoltativo e sta nelle Impostazioni.
   } catch (e) {
