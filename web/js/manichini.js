@@ -244,6 +244,103 @@ export async function unpublishShared(id) {
   await refresh();
 }
 
+// ---------- proposte degli utenti all'amministratore (supabase/proposte.sql) ----------
+// Chi ha un account manda un suo manichino; l'amministratore lo vede nelle Impostazioni e lo
+// accetta (diventa un manichino per tutti, con lo stesso id) o lo rifiuta.
+const PROP = 'proposte_manichini';
+const propFiles = (uid, id) => [`${uid}/${id}-base.jpg`, `${uid}/${id}-zone.png`];
+
+// Errore leggibile quando in Supabase manca ancora la tabella delle proposte.
+export function proposalError(e) {
+  const msg = e?.message || String(e);
+  if (/proposte|does not exist|schema cache|bucket not found/i.test(msg)) {
+    return new Error('In Supabase manca ancora un passo: l\'amministratore deve eseguire supabase/proposte.sql.');
+  }
+  return e;
+}
+
+// Il tuo account e il catalogo sono nello stesso progetto Supabase? Se sì, ritorna { sb, user }.
+async function account() {
+  const sync = await import('./sync.js');
+  const cfg = await catalog();
+  const mine = sync.getConfig();
+  const user = cfg && mine && cfg.url === mine.url ? await sync.currentUser() : null;
+  if (!user) return null;
+  return { sb: await sync.client(), user };
+}
+
+export async function canPropose() {
+  try { return !!(await account()); } catch { return false; }
+}
+
+// Manda un tuo manichino all'amministratore.
+export async function proposeShared(m) {
+  const acc = await account();
+  if (!acc) throw new Error('Per mandarlo all\'amministratore accedi al tuo account (Impostazioni → Account).');
+  const { sb, user } = acc;
+  try {
+    const [base, zone] = propFiles(user.id, m.id);
+    for (const [name, blob, type] of [[base, m.base, 'image/jpeg'], [zone, m.zone, 'image/png']]) {
+      const { error } = await sb.storage.from('proposte').upload(name, blob, { upsert: true, contentType: type });
+      if (error) throw error;
+    }
+    const data = { ...Object.fromEntries(META.map((k) => [k, m[k] ?? null])), email: user.email || null };
+    const { error } = await sb.from(PROP).insert({ id: m.id, user_id: user.id, data });
+    if (error && error.code !== '23505') throw error; // 23505: già inviato
+  } catch (e) { throw proposalError(e); }
+  const list = (await db.getKV(KEY)) || [];
+  const it = list.find((x) => x.id === m.id);
+  if (it) { it.proposed = true; await db.setKV(KEY, list); }
+  await refresh();
+}
+
+// Come stanno i manichini che hai mandato: Map id → 'in_attesa' | 'accettato' | 'rifiutato'.
+export async function myProposals() {
+  const acc = await account().catch(() => null);
+  if (!acc) return new Map();
+  const { data, error } = await acc.sb.from(PROP).select('id,stato').eq('user_id', acc.user.id);
+  if (error) return new Map();
+  return new Map(data.map((r) => [r.id, r.stato]));
+}
+
+// Solo per l'amministratore: le proposte in attesa, con le immagini.
+export async function pendingProposals({ images = true } = {}) {
+  const acc = await account();
+  if (!acc) return [];
+  const { data, error } = await acc.sb.from(PROP).select('id,user_id,data,created').eq('stato', 'in_attesa').order('created');
+  if (error) throw proposalError(error);
+  if (!images) return data;
+  const out = [];
+  for (const r of data) {
+    try {
+      const [base, zone] = await Promise.all(propFiles(r.user_id, r.id).map(async (n) => {
+        const { data: blob, error: err } = await acc.sb.storage.from('proposte').download(n);
+        if (err) throw err;
+        return blob;
+      }));
+      out.push({ ...r.data, id: r.id, userId: r.user_id, created: r.created, base, zone });
+    } catch (e) { console.warn('proposta senza immagini', r.id, e); }
+  }
+  return out;
+}
+
+async function closeProposal(p, stato) {
+  const acc = await account();
+  const { error } = await acc.sb.from(PROP).update({ stato, modified: new Date().toISOString() }).eq('id', p.id);
+  if (error) throw error;
+  // Le immagini della proposta non servono più (se accettata, ora sono nel catalogo per tutti).
+  await acc.sb.storage.from('proposte').remove(propFiles(p.userId, p.id));
+}
+
+// L'amministratore accetta: il manichino va nel catalogo per tutti (o direttamente definitivo).
+export async function acceptProposal(p, { definitivo = false } = {}) {
+  await publishShared(p, definitivo ? { definitivo: true } : {});
+  await closeProposal(p, 'accettato');
+  await syncShared().catch(() => {});
+}
+
+export const rejectProposal = (p) => closeProposal(p, 'rifiutato');
+
 // ---------- preparazione dell'immagine ----------
 
 // Massimo (dilate) o minimo (erode) su una finestra k×k di una maschera 0/1, separabile.

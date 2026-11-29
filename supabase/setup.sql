@@ -71,3 +71,5 @@ create policy "manichini file: scrive l'amministratore" on storage.objects
 -- insert into public.admins select id from auth.users where email = 'la-tua-email@esempio.it' on conflict do nothing;
 
 -- 6) Statistiche degli utenti per l'amministratore: vedi supabase/statistiche.sql.
+
+-- 7) Manichini proposti dagli utenti all'amministratore: vedi supabase/proposte.sql.
