@@ -699,6 +699,7 @@ function chooseCustom(pieces, occasion, appBase) {
     }
     if (!special && !(sameOcc && score && score >= zones)) continue;
     // Creato sulla stessa posa che l'app userebbe: è quello giusto.
+    // Il preferito della scheda del capo ("sempre") qui non conta: nelle proposte vale la posa.
     const rank = score + (sameOcc ? 0.5 : 0) + (special ? 1 : 0) + (c.pose && c.pose === appBase ? 3 : 0);
     if (!best || rank > best.score) best = { score: rank, id: c.id };
   }
