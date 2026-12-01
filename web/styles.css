@@ -441,6 +441,8 @@ dialog.setup-dlg { width: min(560px, calc(100vw - 16px)); }
 .pose small { font-size: 11px; line-height: 1.2; color: var(--muted); min-height: 2.4em; }
 .pose.done img { border-color: var(--accent); }
 .pose-ok { font-size: 12px; color: var(--accent); font-weight: 600; }
+.pose.done canvas { border: 2px solid var(--accent); }
+.auto-pose { margin-top: 8px; }
 
 /* Statistiche dell'app (amministratore) */
 .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }

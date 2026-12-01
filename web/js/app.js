@@ -16,7 +16,7 @@ import {
 // Colori senza tinta: tra questi conta solo la luminosità.
 const NO_HUE = new Set(['nero', 'grigio', 'grigio chiaro', 'bianco']);
 
-const APP_VERSION = '71'; // da aumentare a ogni modifica, si vede nelle Impostazioni
+const APP_VERSION = '72'; // da aumentare a ogni modifica, si vede nelle Impostazioni
 const view = document.getElementById('view');
 const titleEl = document.getElementById('view-title');
 
@@ -626,8 +626,9 @@ function otherItemsMannequins(category, name, item, colorsNow, shownId) {
   const g = currentGender();
   const z = zoneOfCategory(category);
   if (!z) return null;
+  // Quelli già di questo capo si scelgono in "I manichini di questo capo" (itemMannequinsBox).
   const list = CUSTOM.filter((c) => c.gender === g && !c.shared && !c.fixed && c.id !== shownId
-    && (c.garments?.[z] === name || ownerItem(c) === item.id));
+    && ownerItem(c) !== item.id && c.garments?.[z] === name);
   if (!list.length) return null;
   const main = PALETTE[String(colorsNow() || '').split(',')[0].trim()] || [150, 150, 150];
   const neutral = [212, 210, 205];
@@ -652,6 +653,53 @@ function otherItemsMannequins(category, name, item, colorsNow, shownId) {
           },
         }, 'Usa per questo capo'));
     })));
+}
+
+// I manichini fatti per questo capo (su pose diverse): scegli quale usare sempre, nella scheda e
+// in tutte le proposte con questo capo, oppure lascia che l'app usi quello della posa della proposta.
+function itemMannequinsBox(category, name, item, colorsNow, shownId) {
+  const g = currentGender();
+  const z = zoneOfCategory(category);
+  if (!z || !item?.id) return null;
+  const list = CUSTOM.filter((c) => c.gender === g && ownerItem(c) === item.id && c.garments?.[z])
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  if (list.length < 2) return null;
+  const pinned = list.find((c) => c.sempre);
+  const labels = Object.fromEntries(posesFor(g, category, name).map((p) => [p.base, p.label]));
+  const colors = String(colorsNow() || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const main = PALETTE[colors[0]] || [150, 150, 150];
+  const neutral = [212, 210, 205];
+  const choose = async (target) => {
+    try {
+      const now = new Date().toISOString();
+      for (const c of list) {
+        const want = !!target && c.id === target.id;
+        if (!!c.sempre === want && !want) continue;
+        await saveCustom(want ? { ...c, sempre: true, itemSource: 'manuale', chosenAt: now } : { ...c, sempre: false });
+      }
+      toast(target ? 'Fatto: questo capo usa sempre questo manichino' : 'Fatto: l\'app sceglie il manichino in base alla posa');
+      window.dispatchEvent(new Event('manichini'));
+    } catch (e) { console.warn('manichino', e); toast('Non sono riuscito a cambiarlo.'); }
+  };
+  const box = h('details', { class: 'poses' },
+    h('summary', {}, `I manichini di questo capo (${list.length})`),
+    h('p', { class: 'hint' }, pinned
+      ? `Nella scheda e in tutte le proposte con questo capo l'app usa sempre "${labels[pinned.pose] || pinned.name}". Tocca un altro per cambiarlo.`
+      : 'Ora l\'app sceglie da sola: in ogni proposta usa quello sulla posa della proposta. Se ne preferisci uno, tocca "Usa questo": varrà sempre.'),
+    h('div', { class: 'pose-grid' }, list.map((c) => {
+      const canvas = h('canvas', { class: 'pose-canvas', 'aria-label': c.name });
+      const paint = {};
+      for (const k of [1, 2, 3, 4]) paint[k] = k === z ? main : neutral;
+      previewPhoto(canvas, c.base, c.zone, paint).catch(() => {});
+      const label = labels[c.pose] || (c.pose ? c.pose : 'Posa tua');
+      return h('div', { class: 'pose' + (c.sempre ? ' done' : '') + (c.id === shownId ? ' shown' : '') }, canvas,
+        h('small', {}, label + (c.id === shownId ? ' · nella scheda' : '')),
+        c.sempre ? h('span', { class: 'pose-ok' }, '✓ Usato sempre')
+          : h('button', { type: 'button', class: 'btn small', onclick: () => choose(c) }, 'Usa questo'));
+    })),
+    pinned ? h('button', { type: 'button', class: 'btn small auto-pose', onclick: () => choose(null) }, 'Torna alla scelta automatica') : null);
+  box.open = true; // 'open' in h() sembrerebbe un evento
+  return box;
 }
 
 // I tuoi manichini vanno al capo che somiglia di più (abbina.js); se cambia qualcosa si ridisegna.
@@ -958,6 +1006,7 @@ function editItem(item, { isNew = false } = {}) {
               : `È il manichino di questo capo: gli altri ${name.toLowerCase()} hanno ognuno il suo. Se qualcosa non torna puoi rifarlo.`)
               : 'Se qualcosa non torna puoi rifarlo: quello nuovo prende il suo posto.',
           newMannequinButton(category, name, notMine ? 'Crea un manichino tuo' : 'Rifai il manichino', capoVero),
+          itemMannequinsBox(category, name, item, () => f.colors.value, m.custom),
           posesBox(category, name, capoVero),
           otherItemsMannequins(category, name, item, () => f.colors.value, m.custom));
       } else if (m.same) {
