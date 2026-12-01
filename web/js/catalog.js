@@ -240,7 +240,7 @@ function customFor(category, name, gender, itemId) {
   if (!z) return null;
   // Prima quello fatto per questo capo preciso (anche se poi gli hai cambiato tipo);
   // quelli fatti per un altro capo non si usano: due mocassini diversi non hanno lo stesso manichino.
-  // Tra più manichini dello stesso capo vince quello che hai scelto di usare sempre ("Usa sempre questo"),
+  // Tra più manichini dello stesso capo vince il preferito che hai scelto nella scheda ("Preferito"),
   // poi quello scelto da te ("Usa per questo capo"), poi il più recente.
   const own = itemId && CUSTOM.filter((x) => x.gender === gender && ownerItem(x) === itemId && x.garments?.[z])
     .sort((a, b) => !!b.sempre - !!a.sempre || String(b.chosenAt || '').localeCompare(String(a.chosenAt || ''))

@@ -655,8 +655,8 @@ function otherItemsMannequins(category, name, item, colorsNow, shownId) {
     })));
 }
 
-// I manichini fatti per questo capo (su pose diverse): scegli quale usare sempre, nella scheda e
-// in tutte le proposte con questo capo, oppure lascia che l'app usi quello della posa della proposta.
+// I manichini fatti per questo capo (su pose diverse): scegli il preferito, quello della scheda del capo.
+// Nelle proposte il capo resta su tutti i suoi manichini: l'app usa quello sulla posa della proposta.
 function itemMannequinsBox(category, name, item, colorsNow, shownId) {
   const g = currentGender();
   const z = zoneOfCategory(category);
@@ -677,15 +677,15 @@ function itemMannequinsBox(category, name, item, colorsNow, shownId) {
         if (!!c.sempre === want && !want) continue;
         await saveCustom(want ? { ...c, sempre: true, itemSource: 'manuale', chosenAt: now } : { ...c, sempre: false });
       }
-      toast(target ? 'Fatto: questo capo usa sempre questo manichino' : 'Fatto: l\'app sceglie il manichino in base alla posa');
+      toast(target ? 'Fatto: è il manichino preferito di questo capo' : 'Fatto: nella scheda torna il manichino più recente');
       window.dispatchEvent(new Event('manichini'));
     } catch (e) { console.warn('manichino', e); toast('Non sono riuscito a cambiarlo.'); }
   };
   const box = h('details', { class: 'poses' },
     h('summary', {}, `I manichini di questo capo (${list.length})`),
     h('p', { class: 'hint' }, pinned
-      ? `Nella scheda e in tutte le proposte con questo capo l'app usa sempre "${labels[pinned.pose] || pinned.name}". Tocca un altro per cambiarlo.`
-      : 'Ora l\'app sceglie da sola: in ogni proposta usa quello sulla posa della proposta. Se ne preferisci uno, tocca "Usa questo": varrà sempre.'),
+      ? `Il preferito è "${labels[pinned.pose] || pinned.name}": è quello che vedi nella scheda del capo. Nelle proposte il capo resta su tutti i suoi manichini, con la posa di ogni proposta.`
+      : 'Nelle proposte il capo è su tutti i suoi manichini, con la posa di ogni proposta. Con "Rendi preferito" scegli quello da vedere nella scheda del capo.'),
     h('div', { class: 'pose-grid' }, list.map((c) => {
       const canvas = h('canvas', { class: 'pose-canvas', 'aria-label': c.name });
       const paint = {};
@@ -694,10 +694,10 @@ function itemMannequinsBox(category, name, item, colorsNow, shownId) {
       const label = labels[c.pose] || (c.pose ? c.pose : 'Posa tua');
       return h('div', { class: 'pose' + (c.sempre ? ' done' : '') + (c.id === shownId ? ' shown' : '') }, canvas,
         h('small', {}, label + (c.id === shownId ? ' · nella scheda' : '')),
-        c.sempre ? h('span', { class: 'pose-ok' }, '✓ Usato sempre')
-          : h('button', { type: 'button', class: 'btn small', onclick: () => choose(c) }, 'Usa questo'));
+        c.sempre ? h('span', { class: 'pose-ok' }, '★ Preferito')
+          : h('button', { type: 'button', class: 'btn small', onclick: () => choose(c) }, 'Rendi preferito'));
     })),
-    pinned ? h('button', { type: 'button', class: 'btn small auto-pose', onclick: () => choose(null) }, 'Torna alla scelta automatica') : null);
+    pinned ? h('button', { type: 'button', class: 'btn small auto-pose', onclick: () => choose(null) }, 'Nessun preferito') : null);
   box.open = true; // 'open' in h() sembrerebbe un evento
   return box;
 }
