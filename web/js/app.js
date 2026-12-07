@@ -16,7 +16,7 @@ import {
 // Colori senza tinta: tra questi conta solo la luminosità.
 const NO_HUE = new Set(['nero', 'grigio', 'grigio chiaro', 'bianco']);
 
-const APP_VERSION = '73'; // da aumentare a ogni modifica, si vede nelle Impostazioni
+const APP_VERSION = '74'; // da aumentare a ogni modifica, si vede nelle Impostazioni
 const view = document.getElementById('view');
 const titleEl = document.getElementById('view-title');
 
@@ -1434,8 +1434,8 @@ async function renderOutfit() {
   const shopBox = h('div');
   const paintShop = () => shoppingSection(shopBox, [...(outfitState.results || []), ...(outfitState.extras || [])], items.length > 0);
   const go = h('button', { class: 'btn primary block', type: 'button' }, 'Altre proposte');
-  const more = h('button', { class: 'btn block more-ideas', type: 'button' }, '✨ 2 proposte fuori dal tuo armadio');
-  // In fondo, a richiesta: 2 outfit con un capo che non hai o con i capi che ti mancano.
+  const more = h('button', { class: 'btn block more-ideas', type: 'button' }, '✨ 3 proposte fuori dal tuo armadio');
+  // In fondo, a richiesta: 2 outfit con un capo che non hai o con i capi che ti mancano, più 1 tutto da comprare.
   more.addEventListener('click', async () => {
     more.disabled = true;
     try {
@@ -1452,10 +1452,15 @@ async function renderOutfit() {
           .filter((o) => o.ideas.length && !taken.has(o.item_ids.join('|'))).slice(0, 2 - extra.length)
           .map((o) => ({ ...o, outside: true })));
       }
+      // Più un look tutto nuovo: tutti i pezzi da prendere, scelti tra i capi che non hai già.
+      const have = new Set(items.map((i) => `${i.subcategory}|${i.colors?.[0] || ''}`));
+      const allNew = suggestOutfits({ ...args, items: [], history: [], count: 6 });
+      const pick = allNew.find((o) => o.pieces.every((p) => !have.has(`${p.subcategory}|${p.colors?.[0] || ''}`))) || allNew[0];
+      if (pick) extra.push({ ...pick, outside: true, allNew: true, title: `Tutto nuovo: ${pick.title}` });
       outfitState.extras = extra;
       paintResults(extrasBox, items, extra);
       paintShop();
-      more.textContent = '✨ Altre 2 proposte fuori armadio';
+      more.textContent = '✨ Altre 3 proposte fuori armadio';
       extrasBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
       extrasBox.replaceChildren(h('p', { class: 'error' }, e.message));
@@ -1477,7 +1482,7 @@ async function renderOutfit() {
       outfitState.results = suggestOutfits({ ...args, ownOnly: items.length > 0 });
       outfitState.extras = null;
       extrasBox.replaceChildren();
-      more.textContent = '✨ 2 proposte fuori dal tuo armadio';
+      more.textContent = '✨ 3 proposte fuori dal tuo armadio';
       outfitState.noWeather = !outfitState.weather;
       outfitState.profile = sectionProfile(profile);
       paintResults(resultsBox, items);
@@ -1613,7 +1618,7 @@ function paintResults(box, items, list = outfitState.results) {
     });
 
     box.append(h('div', { class: o.fresh || o.outside ? 'card outfit fresh' : 'card outfit' },
-      o.fresh || o.outside ? h('p', { class: 'fresh-tag' }, '✨ Fuori dal tuo armadio') : null,
+      o.fresh || o.outside ? h('p', { class: 'fresh-tag' }, o.allNew ? '✨ Tutto fuori dal tuo armadio: un look da comprare' : '✨ Fuori dal tuo armadio') : null,
       h('h3', {}, h('span', { class: 'outfit-num' }, `${tag}${i + 1}`), o.title),
       dressCodeBadge(o),
       h('p', {}, o.reason),
@@ -1642,7 +1647,7 @@ function shoppingSection(box, list, hasItems) {
     rows.length
       ? h('p', { class: 'hint' }, 'Tutti i capi proposti qui sopra che non sono nel tuo armadio. Tocca il nome per cercarlo online nella tua taglia.')
       : h('p', { class: 'hint' }, hasItems
-        ? 'Le proposte usano solo i tuoi capi. Tocca "✨ 2 proposte fuori dal tuo armadio" per idee di capi nuovi: li ritrovi qui.'
+        ? 'Le proposte usano solo i tuoi capi. Tocca "✨ 3 proposte fuori dal tuo armadio" per idee di capi nuovi: li ritrovi qui.'
         : 'Nessun capo da prendere in queste proposte.'),
     rows.length ? h('ul', { class: 'shop-rows' }, rows.map(({ it, in: where }) => {
       const rgb = PALETTE[it.colors?.[0]] || [200, 200, 200];
