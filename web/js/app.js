@@ -16,7 +16,7 @@ import {
 // Colori senza tinta: tra questi conta solo la luminosità.
 const NO_HUE = new Set(['nero', 'grigio', 'grigio chiaro', 'bianco']);
 
-const APP_VERSION = '74'; // da aumentare a ogni modifica, si vede nelle Impostazioni
+const APP_VERSION = '75'; // da aumentare a ogni modifica, si vede nelle Impostazioni
 const view = document.getElementById('view');
 const titleEl = document.getElementById('view-title');
 
@@ -1448,13 +1448,13 @@ async function renderOutfit() {
       const extra = suggestOutfits({ ...args, fresh: true, count: 2 });
       if (extra.length < 2) {
         const taken = new Set(extra.map((o) => o.item_ids.join('|')));
-        extra.push(...suggestOutfits({ ...args, count: 6 })
+        extra.push(...suggestOutfits({ ...args, fitOnly: true, count: 6 })
           .filter((o) => o.ideas.length && !taken.has(o.item_ids.join('|'))).slice(0, 2 - extra.length)
           .map((o) => ({ ...o, outside: true })));
       }
       // Più un look tutto nuovo: tutti i pezzi da prendere, scelti tra i capi che non hai già.
       const have = new Set(items.map((i) => `${i.subcategory}|${i.colors?.[0] || ''}`));
-      const allNew = suggestOutfits({ ...args, items: [], history: [], count: 6 });
+      const allNew = suggestOutfits({ ...args, items: [], history: [], fitOnly: true, count: 6 });
       const pick = allNew.find((o) => o.pieces.every((p) => !have.has(`${p.subcategory}|${p.colors?.[0] || ''}`))) || allNew[0];
       if (pick) extra.push({ ...pick, outside: true, allNew: true, title: `Tutto nuovo: ${pick.title}` });
       outfitState.extras = extra;

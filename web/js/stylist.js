@@ -351,7 +351,7 @@ export function suggestOutfits(args) {
   return suggestOutfitsCore({ ...args, ownOnly: false });
 }
 
-function suggestOutfitsCore({ items, profile, history, mood, occasion, weather, dressCode = 'libero', count = 3, seed = Math.random(), fresh = false, ownOnly = false }) {
+function suggestOutfitsCore({ items, profile, history, mood, occasion, weather, dressCode = 'libero', count = 3, seed = Math.random(), fresh = false, ownOnly = false, fitOnly = false }) {
   const dc = DRESS_CODES[dressCode]?.formality ? DRESS_CODES[dressCode] : null;
   const ok = (it) => !dc || fitsDressCode(it, dressCode);
   // Ai tuoi capi si aggiungono le idee: se in una categoria hai già qualcosa, l'idea
@@ -362,7 +362,7 @@ function suggestOutfitsCore({ items, profile, history, mood, occasion, weather, 
   const by = (cat) => [...owned(cat), ...ideas.filter((i) => i.category === cat)];
   const have = new Set(items.map((i) => `${i.subcategory}|${i.colors?.[0] || ''}`));
   const ideaPenalty = (it) => {
-    if (!it.idea) return 0;
+    if (!it.idea || fitOnly) return 0; // fuori armadio: le idee competono alla pari
     return owned(it.category).length ? 6 : 0;
   };
   const moodPrefs = MOOD_PREFS[mood] || MOOD_PREFS.rilassato;
@@ -413,7 +413,10 @@ function suggestOutfitsCore({ items, profile, history, mood, occasion, weather, 
     const needOuter = coldOrRain || (dc?.jacket && !base.pieces.some((p) => p.category === 'dress'));
     const best = (list, pieces) => list.map((x) => ({ x, v: x.s + harmony([...pieces, x.it], ctx) }))
       .sort((a, b) => b.v - a.v).slice(0, 2);
-    const outerOpts = needOuter && outers.length ? best(outers, base.pieces) : [null];
+    // Sopra un completo niente blazer: la giacca c'è già, al massimo un cappotto.
+    const suit = base.pieces.some((p) => p.subcategory === 'Completo');
+    const outerList = suit ? outers.filter((x) => !['Blazer', 'Giacca di jeans'].includes(x.it.subcategory)) : outers;
+    const outerOpts = needOuter && outerList.length && !(suit && !coldOrRain) ? best(outerList, base.pieces) : [null];
     const out = [];
     outerOpts.forEach((o, oi) => {
       const withOuter = o ? [...base.pieces, o.x.it] : [...base.pieces];
@@ -434,7 +437,14 @@ function suggestOutfitsCore({ items, profile, history, mood, occasion, weather, 
     return out;
   }).sort((a, b) => b.s - a.s);
 
+  // Ogni pezzo con l'eleganza giusta per occasione, umore e dress code (mezzo livello di margine).
+  const fitsCtx = (x) => (x.formality || 3) >= formality[0] - 0.5 && (x.formality || 3) <= formality[1] + 0.5;
   if (fresh) return freshPick(candidates);
+  // fitOnly (proposte fuori armadio): solo outfit tutti in linea, se ce ne sono.
+  if (fitOnly) {
+    const good = candidates.filter((c) => c.pieces.every(fitsCtx));
+    if (good.length) candidates.splice(0, candidates.length, ...good);
+  }
 
   // Scelgo outfit diversi tra loro: niente stessa parte sopra o sotto ripetuta.
   const chosen = [];
@@ -469,14 +479,19 @@ function suggestOutfitsCore({ items, profile, history, mood, occasion, weather, 
           const pieces = [...c.pieces];
           pieces[k] = i;
           const novel = !items.some((x) => x.subcategory === i.subcategory);
+          // Conta tutto l'outfit (umore, occasione, eleganza di ogni pezzo), non solo il capo nuovo.
           swaps.push({
             pieces, extras: c.extras.outer === p ? { outer: i } : c.extras,
-            s: scoreItem(i, ctx) + harmony(pieces, ctx) * 1.5 + (novel ? 1 : 0) + rand() * 3,
+            s: pieces.reduce((t, x) => t + scoreItem(x, ctx), 0) + harmony(pieces, ctx) * 1.5 + (novel ? 1 : 0) + rand() * 3,
           });
         }
       });
     }
     swaps.sort((a, b) => b.s - a.s);
+    // Solo outfit in linea con occasione, umore e dress code: ogni pezzo dentro l'eleganza giusta.
+    // Se non bastano, l'app completa con outfit misti (tuoi capi e capi da prendere) che seguono le stesse scelte.
+    const strict = swaps.filter((c) => c.pieces.every(fitsCtx));
+    swaps.splice(0, swaps.length, ...strict);
     const out = [];
     const types = new Set();
     const cats = new Set();
