@@ -234,15 +234,57 @@ function scoreItem(it, ctx) {
   return s;
 }
 
+// Regole dei colori, da stilista classico: neutri più al massimo un colore protagonista.
+// Accenti "classici" (profondi o tenui) stanno bene coi neutri e tra loro solo in coppie collaudate;
+// i colori "forti" vanno da soli. Mai tre colori insieme, mai tutto dello stesso colore (tranne il nero).
+const LOUD = new Set(['giallo', 'arancione', 'rosso', 'rosa', 'verde', 'viola', 'senape', 'ocra']);
+const pairKey = (a, b) => [a, b].sort().join('+');
+// Coppie di colori che stanno bene insieme anche fuori dai neutri.
+const GOOD_PAIRS = new Set([
+  ['azzurro', 'blu'], ['azzurro', 'bordeaux'], ['azzurro', 'rosa'], ['azzurro', 'verde oliva'],
+  ['blu', 'bordeaux'], ['bordeaux', 'rosa'], ['verde oliva', 'ocra'], ['verde oliva', 'senape'], ['verde oliva', 'bordeaux'],
+].map(([a, b]) => pairKey(a, b)));
+// Le sfumature dello stesso colore contano come uno solo.
+const FAMILY = { 'grigio chiaro': 'grigio', 'blu navy': 'blu', senape: 'giallo' };
+const familyOf = (c) => FAMILY[c] || c;
+
+// Com'è l'insieme dei colori: protagonisti, coppie, monocromia.
+export function colorPlan(pieces) {
+  const main = pieces.map((p) => p.colors?.[0]).filter(Boolean);
+  const bright = [...new Set(main.filter((c) => !isNeutral(c)))];
+  const loud = bright.filter((c) => LOUD.has(c));
+  const pair = bright.length === 2 ? (GOOD_PAIRS.has(pairKey(...bright)) ? 'good' : loud.length ? 'clash' : 'ok') : null;
+  // Monocromia: i vestiti (scarpe escluse) tutti dello stesso colore, o sopra e sotto uguali.
+  const clothes = pieces.filter((p) => p.category !== 'shoes' && p.colors?.[0]);
+  const fams = new Set(clothes.map((p) => familyOf(p.colors[0])));
+  const top = pieces.find((p) => p.category === 'top');
+  const bottom = pieces.find((p) => p.category === 'bottom');
+  const sameTB = top && bottom && top.colors?.[0] && familyOf(top.colors[0]) === familyOf(bottom.colors?.[0] || '');
+  const mono = clothes.length >= 2 && fams.size === 1 ? [...fams][0] : null;
+  // Lo stesso colore protagonista su più vestiti (es. maglione e blazer bordeaux): troppo carico.
+  const accentPieces = clothes.filter((p) => !isNeutral(p.colors[0])).map((p) => familyOf(p.colors[0]));
+  const repeated = accentPieces.length > new Set(accentPieces).size;
+  return { bright, loud, pair, mono, repeated, sameTB: sameTB ? familyOf(top.colors[0]) : null };
+}
+
 function harmony(pieces, ctx) {
   let s = 0;
-  const colors = pieces.flatMap((p) => (p.colors || []).slice(0, 1));
-  const bright = [...new Set(colors.filter((c) => !isNeutral(c)))];
   const tone = ctx.mood.colors;
+  const { bright, loud, pair, mono, repeated, sameTB } = colorPlan(pieces);
   if (bright.length === 0) s += tone === 'calm' ? 2.5 : tone === 'accent' ? 0 : 1; // tutto neutro: sempre elegante
-  else if (bright.length === 1) s += tone === 'accent' ? 3.5 : tone === 'calm' ? 1 : 2; // un solo colore protagonista
-  else if (bright.length === 2) s += tone === 'mix' ? 2 : ctx.mood.bright > 0 ? 0.5 : -1;
-  else s -= tone === 'mix' ? 1 : 3;
+  else if (bright.length === 1) s += tone === 'accent' ? 3.5 : tone === 'calm' ? (loud.length ? 0 : 1) : 2; // un solo colore protagonista
+  else if (bright.length === 2) {
+    // Due colori: bene solo le coppie classiche (azzurro e blu, azzurro e bordeaux…); due colori forti stonano.
+    if (pair === 'good') s += tone === 'mix' ? 2.5 : 0.5;
+    else if (pair === 'clash') s -= tone === 'mix' ? 2 : 5;
+    else s += tone === 'mix' ? 1.5 : -2;
+  } else s -= tone === 'mix' ? 4 : 7; // tre colori o più: troppo
+  if (loud.length > 1) s -= 2;
+  // Tutto dello stesso colore (es. tutto grigio): piatto. Il total black invece è un classico.
+  if (mono) s -= mono === 'nero' ? 0.5 : mono === 'bianco' ? 2 : 4;
+  // Sopra e sotto dello stesso colore (fuori dal completo): meglio staccare.
+  else if (sameTB && sameTB !== 'nero') s -= sameTB === 'bianco' ? 1 : 2.5;
+  if (repeated && !mono) s -= tone === 'mix' ? 0.5 : 2;
   const patterned = pieces.filter((p) => p.pattern && p.pattern !== 'solid').length;
   if (patterned > 1) s -= tone === 'mix' ? 1 : 2.5;
   // Formalità coerente tra i pezzi.
@@ -273,10 +315,10 @@ function explain(pieces, ctx, extras) {
 }
 
 function explainRest(pieces, ctx, extras, parts) {
-  const colors = pieces.flatMap((p) => (p.colors || []).slice(0, 1));
-  const bright = [...new Set(colors.filter((c) => !isNeutral(c)))];
+  const { bright, pair } = colorPlan(pieces);
   if (!bright.length) parts.push('colori neutri che stanno bene insieme');
   else if (bright.length === 1) parts.push(`${/^[aeiou]/.test(bright[0]) ? "l'" : 'il '}${bright[0]} come unico colore protagonista`);
+  else if (pair === 'good') parts.push(`una coppia di colori classica (${bright.join(' e ')})`);
   else parts.push(`un abbinamento vivace (${bright.join(' e ')})`);
   if (extras.outer) parts.push(`${extras.outer.subcategory?.toLowerCase() || 'giacca'} perché ${ctx.weather?.rain >= 50 ? 'è prevista pioggia' : 'fa fresco'}`);
   const mood = { energico: 'energico', rilassato: 'rilassato', elegante: 'elegante', creativo: 'creativo', comodo: 'in vena di comodità', sicuro: 'sicuro di te' }[ctx.moodKey] || 'bene';

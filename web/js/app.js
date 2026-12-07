@@ -16,7 +16,7 @@ import {
 // Colori senza tinta: tra questi conta solo la luminosità.
 const NO_HUE = new Set(['nero', 'grigio', 'grigio chiaro', 'bianco']);
 
-const APP_VERSION = '72'; // da aumentare a ogni modifica, si vede nelle Impostazioni
+const APP_VERSION = '73'; // da aumentare a ogni modifica, si vede nelle Impostazioni
 const view = document.getElementById('view');
 const titleEl = document.getElementById('view-title');
 
@@ -1431,6 +1431,8 @@ async function renderOutfit() {
 
   const resultsBox = h('div');
   const extrasBox = h('div');
+  const shopBox = h('div');
+  const paintShop = () => shoppingSection(shopBox, [...(outfitState.results || []), ...(outfitState.extras || [])], items.length > 0);
   const go = h('button', { class: 'btn primary block', type: 'button' }, 'Altre proposte');
   const more = h('button', { class: 'btn block more-ideas', type: 'button' }, '✨ 2 proposte fuori dal tuo armadio');
   // In fondo, a richiesta: 2 outfit con un capo che non hai o con i capi che ti mancano.
@@ -1452,6 +1454,7 @@ async function renderOutfit() {
       }
       outfitState.extras = extra;
       paintResults(extrasBox, items, extra);
+      paintShop();
       more.textContent = '✨ Altre 2 proposte fuori armadio';
       extrasBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
@@ -1478,6 +1481,7 @@ async function renderOutfit() {
       outfitState.noWeather = !outfitState.weather;
       outfitState.profile = sectionProfile(profile);
       paintResults(resultsBox, items);
+      paintShop();
       if (scroll) resultsBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
       resultsBox.replaceChildren(h('p', { class: 'error' }, e.message));
@@ -1545,6 +1549,7 @@ async function renderOutfit() {
     resultsBox,
     items.length ? extrasBox : null,
     items.length ? more : null,
+    shopBox,
   ].filter(Boolean));
 
   paintWeather();
@@ -1553,6 +1558,7 @@ async function renderOutfit() {
   if (outfitState.results) {
     paintResults(resultsBox, items);
     if (outfitState.extras) paintResults(extrasBox, items, outfitState.extras);
+    paintShop();
   }
   else await propose({ scroll: false });
 }
@@ -1564,7 +1570,8 @@ function paintResults(box, items, list = outfitState.results) {
     box.append(h('p', { class: 'error' }, 'Nessuna proposta valida, riprova.'));
     return;
   }
-  for (const o of list) {
+  const tag = list === outfitState.results ? '' : '✨';
+  for (const [i, o] of list.entries()) {
     const record = {
       id: o.savedId || db.newId(),
       date: new Date().toISOString(),
@@ -1607,7 +1614,7 @@ function paintResults(box, items, list = outfitState.results) {
 
     box.append(h('div', { class: o.fresh || o.outside ? 'card outfit fresh' : 'card outfit' },
       o.fresh || o.outside ? h('p', { class: 'fresh-tag' }, '✨ Fuori dal tuo armadio') : null,
-      h('h3', {}, o.title),
+      h('h3', {}, h('span', { class: 'outfit-num' }, `${tag}${i + 1}`), o.title),
       dressCodeBadge(o),
       h('p', {}, o.reason),
       lookBox(o.pieces.map((p) => byId[p.id] || p)),
@@ -1615,6 +1622,37 @@ function paintResults(box, items, list = outfitState.results) {
       ideasLine(o.ideas, o.fresh ? 'Il capo nuovo: ' : o.ideas.length === o.pieces.length ? 'Capi da prendere: ' : 'Per completarlo ti manca: ', outfitState.profile),
       h('div', { class: 'row' }, up, down, h('span', { style: 'flex:1' }), o.fresh || o.outside || o.ideas.length === o.pieces.length ? null : wear)));
   }
+}
+
+// In fondo alle proposte: tutti i capi suggeriti che non sono nel tuo armadio, una volta sola,
+// con le proposte in cui compaiono e il link per cercarli online.
+function shoppingSection(box, list, hasItems) {
+  const found = new Map();
+  list.forEach((o, i) => {
+    const n = i < (outfitState.results?.length || 0) ? `${i + 1}` : `✨${i - (outfitState.results?.length || 0) + 1}`;
+    for (const it of o.ideas || []) {
+      if (!found.has(it.id)) found.set(it.id, { it, in: [] });
+      const f = found.get(it.id);
+      if (!f.in.includes(n)) f.in.push(n);
+    }
+  });
+  const rows = [...found.values()];
+  box.replaceChildren(h('div', { class: 'card shop-list' },
+    h('h2', {}, `🛍️ Capi da prendere${rows.length ? ` (${rows.length})` : ''}`),
+    rows.length
+      ? h('p', { class: 'hint' }, 'Tutti i capi proposti qui sopra che non sono nel tuo armadio. Tocca il nome per cercarlo online nella tua taglia.')
+      : h('p', { class: 'hint' }, hasItems
+        ? 'Le proposte usano solo i tuoi capi. Tocca "✨ 2 proposte fuori dal tuo armadio" per idee di capi nuovi: li ritrovi qui.'
+        : 'Nessun capo da prendere in queste proposte.'),
+    rows.length ? h('ul', { class: 'shop-rows' }, rows.map(({ it, in: where }) => {
+      const rgb = PALETTE[it.colors?.[0]] || [200, 200, 200];
+      return h('li', {},
+        h('span', { class: 'swatch big', style: `background: rgb(${rgb.join(',')})` }),
+        h('span', { class: 'shop-name' },
+          h('a', { href: shopLink(it), target: '_blank', rel: 'noopener' }, ideaName(it)),
+          h('small', {}, `${CATEGORIES[it.category]} · ${where.length > 1 ? 'proposte' : 'proposta'} ${where.join(', ')}`)),
+        h('a', { class: 'btn small', href: shopLink(it), target: '_blank', rel: 'noopener' }, 'Cerca'));
+    })) : null));
 }
 
 // Sotto il titolo: se l'outfit rispetta il dress code scelto, o cosa manca per rispettarlo.
