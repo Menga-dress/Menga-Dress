@@ -184,5 +184,39 @@
   "main": "Polacchini",
   "pose": null,
   "createdAt": "2026-11-27T22:51:28.506Z"
+ },
+ {
+  "id": "26c8dc4d-eaf5-4d50-a91d-4cdb39368d52",
+  "name": "Maglione e pantaloni eleganti",
+  "gender": "uomo",
+  "occasions": [
+   "tempo_libero"
+  ],
+  "garments": {
+   "1": null,
+   "2": "Maglione",
+   "3": "Pantaloni eleganti",
+   "4": "Sneakers"
+  },
+  "main": "Maglione",
+  "pose": null,
+  "createdAt": "2026-12-01T07:00:19.757Z"
+ },
+ {
+  "id": "990ce6d8-549b-40ff-975e-4f9ccf957f6f",
+  "name": "Polo e pantaloni sportivi",
+  "gender": "uomo",
+  "occasions": [
+   "tempo_libero"
+  ],
+  "garments": {
+   "1": null,
+   "2": "Polo",
+   "3": "Pantaloni sportivi",
+   "4": "Sneakers"
+  },
+  "main": "Polo",
+  "pose": null,
+  "createdAt": "2026-12-01T06:58:37.785Z"
  }
 ]
