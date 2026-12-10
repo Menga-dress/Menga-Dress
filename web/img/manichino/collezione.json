@@ -218,5 +218,40 @@
   "main": "Polo",
   "pose": null,
   "createdAt": "2026-12-01T06:58:37.785Z"
+ },
+ {
+  "id": "53f9ec85-a550-422d-89ae-77850d7577f1",
+  "name": "Sneakers e cargo",
+  "gender": "uomo",
+  "occasions": [
+   "tempo_libero"
+  ],
+  "garments": {
+   "1": "Tuta",
+   "2": "Felpa",
+   "3": "Cargo",
+   "4": "Sneakers"
+  },
+  "main": "Sneakers",
+  "pose": "felpa-zip",
+  "createdAt": "2026-12-09T20:14:28.359Z"
+ },
+ {
+  "id": "994db156-9fd0-4e2e-9f9c-8ed384772a36",
+  "name": "Sneakers e pantaloni eleganti",
+  "gender": "uomo",
+  "occasions": [
+   "serata",
+   "tempo_libero"
+  ],
+  "garments": {
+   "1": "Completo",
+   "2": "Camicetta",
+   "3": "Pantaloni eleganti",
+   "4": "Sneakers"
+  },
+  "main": "Sneakers",
+  "pose": "camicia-aperta",
+  "createdAt": "2026-12-09T20:16:15.729Z"
  }
 ]
