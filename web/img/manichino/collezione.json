@@ -253,5 +253,41 @@
   "main": "Sneakers",
   "pose": "camicia-aperta",
   "createdAt": "2026-12-09T20:16:15.729Z"
+ },
+ {
+  "id": "a87e1460-d5ac-4ec2-bf10-a2779e0dc8de",
+  "name": "Sneakers e jeans",
+  "gender": "uomo",
+  "occasions": [
+   "lavoro",
+   "serata",
+   "tempo_libero"
+  ],
+  "garments": {
+   "1": "Completo",
+   "2": "Camicetta",
+   "3": "Jeans",
+   "4": "Sneakers"
+  },
+  "main": "Sneakers",
+  "pose": "blazer-tshirt",
+  "createdAt": "2026-12-12T07:49:58.816Z"
+ },
+ {
+  "id": "99d06b08-1551-4416-a885-7b94e169ec10",
+  "name": "Sneakers e pantaloni eleganti",
+  "gender": "uomo",
+  "occasions": [
+   "lavoro"
+  ],
+  "garments": {
+   "1": "Completo",
+   "2": "Camicetta",
+   "3": "Pantaloni eleganti",
+   "4": "Sneakers"
+  },
+  "main": "Sneakers",
+  "pose": "blazer-sneakers",
+  "createdAt": "2026-12-12T07:52:59.985Z"
  }
 ]
