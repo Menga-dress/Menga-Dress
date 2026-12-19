@@ -605,9 +605,44 @@ export function posesFor(gender, category, name) {
   });
 }
 
+// Restituisce { name, fallback }: il nome del manichino (con le scarpe di un altro manichino è
+// "<manichino>+scarpe:<id>") e quelli da provare, in ordine, se le scarpe non si possono spostare.
 function choosePhoto(pieces, occasion) {
   const app = appPhoto(pieces, occasion);
-  return chooseCustom(pieces, occasion, app) || app;
+  const mine = chooseCustom(pieces, occasion, app);
+  const plain = mine || app;
+  const shoe = shoeSource(pieces);
+  if (!shoe) return { name: plain };
+  const id = mine && mine.slice(4);
+  // Il manichino scelto è già quello delle scarpe: se è sulla posa giusta va bene così,
+  // altrimenti le sue scarpe vanno sul manichino dell'app della proposta.
+  if (id === shoe.id) {
+    if (shoe.pose === app) return { name: plain };
+    // Con le gambe incrociate le scarpe non si spostano: prima un altro manichino col blazer
+    // della stessa occasione (gli altri hanno capi diversi), poi il manichino delle scarpe.
+    const gender = isDonna() ? 'donna' : 'uomo';
+    const here = (POSES[gender] || []).find((p) => p.base === app);
+    const others = (POSES[gender] || []).filter((p) => p.base !== app && p.base !== shoe.pose && here
+      && p.occasions.includes(occasion) && here.outer === 'formal' && p.outer === 'formal');
+    return { name: `${app}+scarpe:${shoe.id}`, fallback: [...others.map((p) => `${p.base}+scarpe:${shoe.id}`), plain] };
+  }
+  // Un altro manichino tuo (es. per la giacca): sopra ci vanno le tue scarpe.
+  return { name: `${plain}+scarpe:${shoe.id}`, fallback: [plain] };
+}
+
+// Manichino che mostra le scarpe vere della proposta: quello fatto per quel paio di scarpe
+// (il preferito della scheda se ce n'è uno), altrimenti uno per tutti con un tipo di scarpe
+// che i manichini dell'app non hanno.
+function shoeSource(pieces) {
+  const shoes = pieces.find((p) => zoneOfCategory(p.category) === 4);
+  if (!shoes) return null;
+  const gender = isDonna() ? 'donna' : 'uomo';
+  const list = CUSTOM.filter((c) => c.gender === gender && c.garments?.[4] && c.main === c.garments[4]);
+  const own = list.filter((c) => ownerItem(c) && ownerItem(c) === shoes.id);
+  if (own.length) return own.find((c) => c.sempre) || own[own.length - 1];
+  if (!shoes.subcategory || (MANNEQUIN[gender].have[shoes.category] || []).includes(shoes.subcategory)) return null;
+  const any = list.filter((c) => !ownerItem(c) && c.garments[4] === shoes.subcategory);
+  return any[any.length - 1] || null;
 }
 
 // Manichino dell'app per i capi proposti.
@@ -736,6 +771,17 @@ const JACKET = { lavoro: 'blu navy', evento: 'blu navy', serata: 'nero' };
 
 const photos = {};
 function loadPhoto(name) {
+  const plus = name.indexOf('+scarpe:');
+  if (plus > 0 && !photos[name]) {
+    const shoeId = name.slice(plus + 8);
+    photos[name] = Promise.all([loadPhoto(name.slice(0, plus)), loadPhoto(`mio:${shoeId}`)])
+      .then(([target, src]) => {
+        const out = moveShoes(src, target);
+        if (!out) throw new Error('scarpe non spostabili su questa posa');
+        return out;
+      })
+      .catch((e) => { delete photos[name]; throw e; });
+  }
   if (!photos[name]) {
     const load = (src) => new Promise((res, rej) => {
       const img = new Image();
@@ -766,6 +812,7 @@ function loadPhoto(name) {
 
 // Colore per zona: 1 giacca, 2 maglia, 3 pantaloni, 4 scarpe.
 function photoColors(pieces, occasion, base) {
+  base = base.split('+')[0];
   if (base.startsWith('mio:')) return customColors(pieces, occasion);
   const def = DEFAULTS[occasion] || DEFAULTS.tempo_libero;
   const get = (cat) => colorOf(pieces.find((p) => p.category === cat)?.colors?.[0]);
@@ -886,6 +933,189 @@ function fabric(spec, x, y, z, sole) {
   }
 }
 
+// ---------- scarpe da un manichino all'altro ----------
+// Pose dell'app con tutti e due i piedi appoggiati, dove le scarpe si spostano da sole
+// (misurate sulle immagini delle zone; findFeet le rifà comunque sui pixel).
+export const SHOES_MOVE = new Set(['casual', 'felpa', 'blazer-tshirt', 'blazer-sneakers', 'blazer', 'donna-camicia', 'donna-elegante']);
+
+// Le scarpe di un manichino tuo si spostano sugli altri manichini: ogni scarpa (immagine e zone)
+// si ritaglia, si ridimensiona sulla scarpa del manichino di arrivo e si appoggia al suo posto;
+// quel che resta della scarpa vecchia si copre con i pixel vicini (pavimento, caviglia).
+// Solo con i piedi appoggiati: con le gambe incrociate un piede è in punta e non torna.
+
+const isShoeAt = (zone, i) => Math.round(zone[i * 4] / 60) === 4 && zone[i * 4 + 2] > 0;
+
+// Le due scarpe dell'immagine: { mask, x0, y0, x1, y1 } da sinistra a destra, oppure null.
+const feetCache = new WeakMap();
+function findFeet(zone) {
+  if (feetCache.has(zone)) return feetCache.get(zone);
+  const n = PW * PH;
+  const lab = new Int32Array(n);
+  const blobs = [];
+  const stack = [];
+  for (let i = 0; i < n; i++) {
+    if (lab[i] || !isShoeAt(zone, i)) continue;
+    const id = blobs.length + 1;
+    const pix = [];
+    lab[i] = id; stack.push(i);
+    while (stack.length) {
+      const p = stack.pop(); pix.push(p);
+      const x = p % PW;
+      for (const q of [x > 0 ? p - 1 : -1, x < PW - 1 ? p + 1 : -1, p - PW, p + PW]) {
+        if (q >= 0 && q < n && !lab[q] && isShoeAt(zone, q)) { lab[q] = id; stack.push(q); }
+      }
+    }
+    blobs.push(pix);
+  }
+  blobs.sort((a, b) => b.length - a.length);
+  let feet = blobs.slice(0, 2).filter((b) => b.length > 800);
+  const box = (pix) => {
+    let x0 = PW; let y0 = PH; let x1 = 0; let y1 = 0;
+    for (const p of pix) {
+      const x = p % PW; const y = (p / PW) | 0;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    return { pix, x0, y0, x1: x1 + 1, y1: y1 + 1 };
+  };
+  let res = null;
+  if (feet.length === 2 && feet[1].length < feet[0].length / 4) feet = feet.slice(0, 1);
+  if (feet.length === 1) {
+    // Due scarpe attaccate (l'ombra le unisce): si dividono dove sono più sottili.
+    const b = box(feet[0]);
+    if (b.x1 - b.x0 > 1.6 * (b.y1 - b.y0)) {
+      const col = new Int32Array(PW);
+      for (const p of b.pix) col[p % PW]++;
+      const q = (b.x1 - b.x0) >> 2;
+      let mid = b.x0 + q;
+      for (let x = b.x0 + q; x < b.x1 - q; x++) if (col[x] < col[mid]) mid = x;
+      feet = [b.pix.filter((p) => p % PW < mid), b.pix.filter((p) => p % PW >= mid)];
+    }
+  }
+  if (feet.length === 2) {
+    res = feet.map(box).sort((a, b) => a.x0 - b.x0);
+    if (res.some((f) => f.y1 - f.y0 > 1.3 * (f.x1 - f.x0))) res = null; // un piede in punta
+  }
+  if (res) for (const f of res) { f.mask = new Uint8Array(n); for (const p of f.pix) f.mask[p] = 1; delete f.pix; }
+  feetCache.set(zone, res);
+  return res;
+}
+
+// Ritaglio (x0, y0, w, h) di un'immagine PW×PH ridimensionato a nw×nh; smooth: bilineare.
+function resample(src, ch, x0, y0, w, h, nw, nh, smooth) {
+  const out = new Float32Array(nw * nh * ch);
+  for (let y = 0; y < nh; y++) {
+    for (let x = 0; x < nw; x++) {
+      const o = (y * nw + x) * ch;
+      if (!smooth) {
+        const sx = x0 + Math.min(w - 1, Math.floor((x + 0.5) * w / nw));
+        const sy = y0 + Math.min(h - 1, Math.floor((y + 0.5) * h / nh));
+        for (let k = 0; k < ch; k++) out[o + k] = src[(sy * PW + sx) * ch + k];
+        continue;
+      }
+      const fx = Math.max(0, Math.min(w - 1, (x + 0.5) * w / nw - 0.5));
+      const fy = Math.max(0, Math.min(h - 1, (y + 0.5) * h / nh - 0.5));
+      const ax = Math.floor(fx); const ay = Math.floor(fy);
+      const bx = Math.min(w - 1, ax + 1); const by = Math.min(h - 1, ay + 1);
+      const tx = fx - ax; const ty = fy - ay;
+      for (let k = 0; k < ch; k++) {
+        const v = (xx, yy) => src[((y0 + yy) * PW + x0 + xx) * ch + k];
+        out[o + k] = (v(ax, ay) * (1 - tx) + v(bx, ay) * tx) * (1 - ty) + (v(ax, by) * (1 - tx) + v(bx, by) * tx) * ty;
+      }
+    }
+  }
+  return out;
+}
+
+// Nuove immagini { base, zone } del manichino target con le scarpe di src, oppure null.
+function moveShoes(src, target) {
+  const from = findFeet(src.zone);
+  const to = findFeet(target.zone);
+  if (!from || !to) return null;
+  const base = new Uint8ClampedArray(target.base);
+  const zone = new Uint8ClampedArray(target.zone);
+  const n = PW * PH;
+  const old = new Uint8Array(n);
+  const fresh = new Uint8Array(n);
+  for (const f of to) for (let i = 0; i < n; i++) if (f.mask[i]) old[i] = 1;
+  for (let k = 0; k < 2; k++) {
+    const s = from[k]; const t = to[k];
+    const sw = s.x1 - s.x0; const sh = s.y1 - s.y0;
+    const tw = t.x1 - t.x0; const th = t.y1 - t.y0;
+    // Riempie la scarpa di arrivo senza deformare troppo quella vera (al massimo ±20%).
+    const g = Math.sqrt((tw / sw) * (th / sh));
+    const kx = Math.min(g * 1.2, Math.max(g / 1.2, tw / sw));
+    const ky = Math.min(g * 1.2, Math.max(g / 1.2, th / sh));
+    const nw = Math.max(1, Math.round(sw * kx)); const nh = Math.max(1, Math.round(sh * ky));
+    const mask = new Float32Array(sw * sh);
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) mask[y * sw + x] = s.mask[(s.y0 + y) * PW + s.x0 + x];
+    const rb = resample(src.base, 4, s.x0, s.y0, sw, sh, nw, nh, true);
+    const rz = resample(src.zone, 4, s.x0, s.y0, sw, sh, nw, nh, false);
+    // Maschera della scarpa, bilineare: bordi morbidi.
+    const rm = new Float32Array(nw * nh);
+    for (let y = 0; y < nh; y++) {
+      for (let x = 0; x < nw; x++) {
+        const fx = Math.max(0, Math.min(sw - 1, (x + 0.5) * sw / nw - 0.5));
+        const fy = Math.max(0, Math.min(sh - 1, (y + 0.5) * sh / nh - 0.5));
+        const ax = Math.floor(fx); const ay = Math.floor(fy);
+        const bx = Math.min(sw - 1, ax + 1); const by = Math.min(sh - 1, ay + 1);
+        const tx = fx - ax; const ty = fy - ay;
+        const v = (xx, yy) => mask[yy * sw + xx];
+        rm[y * nw + x] = (v(ax, ay) * (1 - tx) + v(bx, ay) * tx) * (1 - ty) + (v(ax, by) * (1 - tx) + v(bx, by) * tx) * ty;
+      }
+    }
+    // Appoggiata in basso al centro della scarpa vecchia.
+    const ox = ((t.x0 + t.x1) >> 1) - (nw >> 1);
+    const oy = t.y1 - nh;
+    for (let y = 0; y < nh; y++) {
+      const Y = oy + y;
+      if (Y < 0 || Y >= PH) continue;
+      for (let x = 0; x < nw; x++) {
+        const X = ox + x;
+        if (X < 0 || X >= PW) continue;
+        const a = rm[y * nw + x];
+        if (a <= 0.02) continue;
+        const i = Y * PW + X; const o = (y * nw + x) * 4;
+        for (let c = 0; c < 3; c++) base[i * 4 + c] = base[i * 4 + c] * (1 - a) + rb[o + c] * a;
+        fresh[i] = 1;
+        if (a > 0.5) {
+          for (let c = 0; c < 4; c++) zone[i * 4 + c] = rz[o + c];
+          old[i] = 0;
+        }
+      }
+    }
+  }
+  // Pezzi rimasti della scarpa vecchia: presi dal pixel più vicino fuori dalle scarpe.
+  const busy = (i) => old[i] || fresh[i];
+  const from2 = new Int32Array(n).fill(-1);
+  let queue = [];
+  for (let i = 0; i < n; i++) {
+    if (busy(i)) continue;
+    const x = i % PW;
+    if ((x > 0 && busy(i - 1)) || (x < PW - 1 && busy(i + 1)) || (i >= PW && busy(i - PW)) || (i < n - PW && busy(i + PW))) {
+      from2[i] = i; queue.push(i);
+    }
+  }
+  while (queue.length) {
+    const next = [];
+    for (const p of queue) {
+      const x = p % PW;
+      for (const q of [x > 0 ? p - 1 : -1, x < PW - 1 ? p + 1 : -1, p - PW, p + PW]) {
+        if (q < 0 || q >= n || from2[q] >= 0 || !busy(q)) continue;
+        from2[q] = from2[p]; next.push(q);
+      }
+    }
+    queue = next;
+  }
+  for (let i = 0; i < n; i++) {
+    if (!old[i]) continue;
+    zone[i * 4 + 2] = 0;
+    if (fresh[i] || from2[i] < 0) continue; // bordo della scarpa nuova: resta com'è
+    const j = from2[i];
+    for (let c = 0; c < 3; c++) base[i * 4 + c] = base[j * 4 + c];
+  }
+  return { base, zone };
+}
+
 function paintPhoto(canvas, { base, zone }, colors) {
   const out = new ImageData(new Uint8ClampedArray(base), PW, PH);
   const d = out.data;
@@ -924,10 +1154,11 @@ export function lookView(pieces, occasion, gender) {
   canvas.setAttribute('aria-label', 'Anteprima dell\'outfit sul manichino');
   box.append(canvas);
   forcedGender = gender === 'uomo' || gender === 'donna' ? gender : null;
-  let base;
-  try { base = choosePhoto(pieces, occasion); } finally { forcedGender = null; }
-  loadPhoto(base)
-    .then((px) => paintPhoto(canvas, px, photoColors(pieces, occasion, base)))
+  let pick;
+  try { pick = choosePhoto(pieces, occasion); } finally { forcedGender = null; }
+  const show = (base) => loadPhoto(base).then((px) => paintPhoto(canvas, px, photoColors(pieces, occasion, base)));
+  const tries = [pick.name, ...(pick.fallback || [])];
+  tries.reduce((p, name) => p.catch(() => show(name)), Promise.reject())
     .catch(() => box.replaceChildren(lookSvg(pieces, occasion)));
   return box;
 }

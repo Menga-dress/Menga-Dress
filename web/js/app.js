@@ -2,7 +2,7 @@ import * as db from './db.js';
 import { getWeather, getForecast, savedCity, setCity, forgetCity } from './weather.js';
 import { detectColors, sameShade } from './colors.js';
 import { suggestOutfits, ideaName, ideaItem, ideaFromId, DRESS_CODES, readInvite } from './stylist.js';
-import { lookView, garmentView, previewPhoto, forgetPhoto, posesFor } from './look.js';
+import { lookView, garmentView, previewPhoto, forgetPhoto, posesFor, SHOES_MOVE } from './look.js';
 import { matchByPhoto } from './abbina.js';
 import { prepareMannequin, reloadCustom, loadCustom, saveCustom, removeCustom, syncShared, isAdmin, publishShared, unpublishShared, makeDefinitive, fixedCount, canPropose, proposeShared, myProposals, pendingProposals, acceptProposal, rejectProposal } from './manichini.js';
 import { analyzeGarment, isModelCached, rememberGarment, forgetGarment, learnFromWardrobe } from './riconosci.js';
@@ -16,7 +16,7 @@ import {
 // Colori senza tinta: tra questi conta solo la luminosità.
 const NO_HUE = new Set(['nero', 'grigio', 'grigio chiaro', 'bianco']);
 
-const APP_VERSION = '75'; // da aumentare a ogni modifica, si vede nelle Impostazioni
+const APP_VERSION = '76'; // da aumentare a ogni modifica, si vede nelle Impostazioni
 const view = document.getElementById('view');
 const titleEl = document.getElementById('view-title');
 
@@ -609,14 +609,20 @@ function posesBox(category, name, ref) {
   const id = ref?.()?.id;
   const done = (p) => CUSTOM.some((c) => c.gender === g && c.pose === p.base
     && (ownerItem(c) ? ownerItem(c) === id : c.garments?.[z] === name));
-  const n = poses.filter(done).length;
+  // Scarpe: sulle pose con i piedi appoggiati vanno da sole, prese dal tuo manichino.
+  const hasOwn = z === 4 && CUSTOM.some((c) => c.gender === g && c.main === name && c.garments?.[4] === name
+    && (ownerItem(c) ? ownerItem(c) === id : true));
+  const auto = (p) => hasOwn && !done(p) && SHOES_MOVE.has(p.base);
+  const n = poses.filter((p) => done(p) || auto(p)).length;
   return h('details', { class: 'poses' },
     h('summary', {}, `${articolo(name)[0].toUpperCase()}${articolo(name).slice(1)} anche su altre pose (${n}/${poses.length})`),
     h('p', { class: 'hint' }, 'Il tuo manichino si usa già in tutte le proposte con questo capo, ma con la sua posa. Creane uno sulla posa di un manichino dell\'app e nelle proposte con quella posa l\'app userà il tuo.'),
-    h('div', { class: 'pose-grid' }, poses.map((p) => h('div', { class: 'pose' + (done(p) ? ' done' : '') },
+    hasOwn ? h('p', { class: 'hint' }, 'Le scarpe vanno da sole sulle pose con i piedi appoggiati, se nel tuo manichino lo sono anche loro. Sulle pose con le gambe incrociate serve un manichino fatto apposta.') : null,
+    h('div', { class: 'pose-grid' }, poses.map((p) => h('div', { class: 'pose' + (done(p) || auto(p) ? ' done' : '') },
       h('img', { src: `img/manichino/${p.base}.jpg`, alt: p.label, loading: 'lazy' }),
       h('small', {}, p.label),
       done(p) ? h('span', { class: 'pose-ok' }, '✓ Fatto')
+        : auto(p) ? h('span', { class: 'pose-ok' }, '✓ Da sole')
         : h('button', { type: 'button', class: 'btn small', onclick: () => showNewMannequin(category, name, ref?.(), p) }, 'Crea')))));
 }
 
