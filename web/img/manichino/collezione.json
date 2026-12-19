@@ -289,5 +289,56 @@
   "main": "Sneakers",
   "pose": "blazer-sneakers",
   "createdAt": "2026-12-12T07:52:59.985Z"
+ },
+ {
+  "id": "190c1dc1-0c87-4cc7-9f9e-e72de3f2f055",
+  "name": "Maglione e pantaloni eleganti",
+  "gender": "uomo",
+  "occasions": [
+   "tempo_libero"
+  ],
+  "garments": {
+   "1": null,
+   "2": "Maglione",
+   "3": "Pantaloni eleganti",
+   "4": "Sneakers"
+  },
+  "main": "Maglione",
+  "pose": null,
+  "createdAt": "2026-12-19T16:06:52.650Z"
+ },
+ {
+  "id": "8769848c-21dc-461c-a327-847837e09b09",
+  "name": "Maglione e pantaloni sportivi",
+  "gender": "uomo",
+  "occasions": [
+   "tempo_libero"
+  ],
+  "garments": {
+   "1": null,
+   "2": "Maglione",
+   "3": "Pantaloni sportivi",
+   "4": "Sneakers"
+  },
+  "main": "Maglione",
+  "pose": null,
+  "createdAt": "2026-12-19T16:05:30.613Z"
+ },
+ {
+  "id": "1ce4e221-144c-495b-9d9b-e12899c74f8a",
+  "name": "Maglione e pantaloni eleganti",
+  "gender": "uomo",
+  "occasions": [
+   "tempo_libero"
+  ],
+  "garments": {
+   "1": null,
+   "2": "Maglione",
+   "3": "Pantaloni eleganti",
+   "4": "Sneakers"
+  },
+  "main": "Maglione",
+  "pose": null,
+  "createdAt": "2026-12-19T16:10:33.303Z"
  }
 ]
